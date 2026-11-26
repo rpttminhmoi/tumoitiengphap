@@ -2779,13 +2779,16 @@
   ];
 
   const FRENCH_NUMBER_MAP = {
-    '0': 'zero', '1': 'un', '2': 'deux', '3': 'trois', '4': 'quatre',
+    '0': 'zéro', '1': 'un', '2': 'deux', '3': 'trois', '4': 'quatre',
     '5': 'cinq', '6': 'six', '7': 'sept', '8': 'huit', '9': 'neuf',
     '10': 'dix', '11': 'onze', '12': 'douze', '13': 'treize', '14': 'quatorze',
     '15': 'quinze', '16': 'seize', '17': 'dix sept', '18': 'dix huit', '19': 'dix neuf',
     '20': 'vingt', '30': 'trente', '40': 'quarante', '50': 'cinquante',
     '60': 'soixante', '70': 'soixante dix', '80': 'quatre vingt', '90': 'quatre vingt dix',
-    '100': 'cent', '200': 'deux cent', '1000': 'mille'
+    '100': 'cent', '200': 'deux cent', '1000': 'mille',
+    '1er': 'premier', '1ère': 'première', '1ere': 'première',
+    '2e': 'deuxième', '2ème': 'deuxième', '2eme': 'deuxième',
+    '3e': 'troisième', '3ème': 'troisième', '3eme': 'troisième'
   };
 
   function isIOSDevice() {
@@ -2817,12 +2820,15 @@
     let s = normalizeFrenchText(str || '')
       .replace(/œ/g, 'oe')
       .replace(/æ/g, 'ae')
+      // 1990 French orthography reform: î and û are phonetically identical to i and u
+      .replace(/î/g, 'i')
+      .replace(/û/g, 'u')
       .replace(/[-–—]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     // Normalize French thousand-separated digits like "1 000" -> "1000"
     s = s.replace(/\b(\d)\s+(\d{3})\b/g, '$1$2');
-    // Convert standalone digits returned by SpeechRecognition to French words
+    // Convert standalone digits / ordinals returned by SpeechRecognition to French words
     s = s.split(' ').map(tok => FRENCH_NUMBER_MAP[tok] || tok).join(' ');
     // Normalize silent plural -s on French numbers ("quatre vingt" <-> "quatre vingts", "deux cent" <-> "deux cents")
     s = s
