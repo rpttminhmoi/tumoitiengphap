@@ -2784,8 +2784,8 @@
     '10': 'dix', '11': 'onze', '12': 'douze', '13': 'treize', '14': 'quatorze',
     '15': 'quinze', '16': 'seize', '17': 'dix sept', '18': 'dix huit', '19': 'dix neuf',
     '20': 'vingt', '30': 'trente', '40': 'quarante', '50': 'cinquante',
-    '60': 'soixante', '70': 'soixante dix', '80': 'quatre vingts', '90': 'quatre vingt dix',
-    '100': 'cent', '200': 'deux cents', '1000': 'mille'
+    '60': 'soixante', '70': 'soixante dix', '80': 'quatre vingt', '90': 'quatre vingt dix',
+    '100': 'cent', '200': 'deux cent', '1000': 'mille'
   };
 
   function isIOSDevice() {
@@ -2815,6 +2815,8 @@
 
   function normalizeSpokenFrench(str) {
     let s = normalizeFrenchText(str || '')
+      .replace(/œ/g, 'oe')
+      .replace(/æ/g, 'ae')
       .replace(/[-–—]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -2822,6 +2824,10 @@
     s = s.replace(/\b(\d)\s+(\d{3})\b/g, '$1$2');
     // Convert standalone digits returned by SpeechRecognition to French words
     s = s.split(' ').map(tok => FRENCH_NUMBER_MAP[tok] || tok).join(' ');
+    // Normalize silent plural -s on French numbers ("quatre vingt" <-> "quatre vingts", "deux cent" <-> "deux cents")
+    s = s
+      .replace(/\bquatre vingts\b/g, 'quatre vingt')
+      .replace(/\bdeux cents\b/g, 'deux cent');
     return s.replace(/\s+/g, ' ').trim();
   }
 
@@ -2836,6 +2842,17 @@
 
   function evaluatePronunciation(word, alternatives) {
     const rawForms = buildAcceptedFrenchForms(word.french, word.speech_text || '');
+    // Also accept optional parenthetical prepositions/short forms when spoken aloud
+    // e.g. "se débarrasser (de)" -> "se débarrasser de", "près (de) / loin (de)" -> "près de", "loin de", "le football (foot)" -> "foot"
+    if (word.french && /\((de|à|d'|au|aux|sur|avec|pour|foot)\)/i.test(word.french)) {
+      word.french.split('/').forEach(part => {
+        const expanded = part.replace(/\((de|à|d'|au|aux|sur|avec|pour)\)/gi, '$1').trim();
+        if (expanded) rawForms.push(expanded);
+        const shortMatch = part.match(/\((foot)\)/i);
+        if (shortMatch) rawForms.push(shortMatch[1]);
+      });
+    }
+
     const fullTargets = new Set();
     const coreTargets = new Set();
 
