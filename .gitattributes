@@ -1,0 +1,9 @@
+# Auto detect text files and normalize line endings
+* text=auto eol=lf
+
+# Keep Windows batch files with CRLF
+*.bat text eol=crlf
+
+# Binary files
+*.png binary
+*.ico binary

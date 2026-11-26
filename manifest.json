@@ -1,0 +1,26 @@
+{
+  "name": "Vocabulaire B2 Studio 🇫🇷",
+  "short_name": "Vocab B2",
+  "description": "Ôn luyện 721 từ vựng tiếng Pháp B2 với 9 chế độ học tập, Flashcard 3D, Dictée & Leitner.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0a0e17",
+  "theme_color": "#0a0e17",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

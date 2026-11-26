@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Vocabulaire B2 Studio 🇫🇷 | Ôn Tập Từ Vựng Tiếng Pháp</title>
+  <meta name="description" content="Ứng dụng ôn luyện 721 từ vựng tiếng Pháp B2 tinh gọn, chuyên sâu luyện gõ & dictée nghe chép chính tả với phím tắt thông minh.">
+  <meta name="theme-color" content="#0a0e17" id="metaThemeColor">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Vocab B2">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Header tối giản, thanh lịch một thanh duy nhất -->
+  <header class="app-header">
+    <div class="header-container">
+      <!-- Brand gọn -->
+      <div class="brand">
+        <span class="brand-badge">B2</span>
+        <h1 class="brand-title">Vocabulaire</h1>
+      </div>
+
+      <!-- Navigation Tabs tinh gọn -->
+      <nav class="main-nav" id="mainNav">
+        <button class="nav-tab active" data-tab="typing"><span class="nav-icon">✍️</span><span class="nav-label">Luyện gõ</span></button>
+        <button class="nav-tab" data-tab="flashcards"><span class="nav-icon">🎴</span><span class="nav-label">Thẻ từ</span></button>
+        <button class="nav-tab" data-tab="quiz"><span class="nav-icon">🎯</span><span class="nav-label">Trắc nghiệm</span></button>
+        <button class="nav-tab" data-tab="games"><span class="nav-icon">🎮</span><span class="nav-label">Trò chơi</span></button>
+        <button class="nav-tab" data-tab="explorer"><span class="nav-icon">📖</span><span class="nav-label">Tra cứu</span></button>
+        <button class="nav-tab" data-tab="dashboard"><span class="nav-icon">📊</span><span class="nav-label">Tiến độ</span></button>
+      </nav>
+
+      <!-- Topic Dropdown & Quick Actions -->
+      <div class="header-right">
+        <select id="topicSelect" class="header-topic-select" title="Chọn chủ đề từ vựng">
+          <option value="all">Tất cả (721 từ)</option>
+        </select>
+        <button class="icon-btn-compact" id="audioToggleBtn" title="Bật/Tắt âm thanh">
+          <span id="audioIcon">🔊</span>
+        </button>
+        <button class="icon-btn-compact" id="themeToggleBtn" title="Giao diện Sáng/Tối">
+          <span id="themeIcon">🌙</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Application -->
+  <main class="app-main">
+
+    <!-- 1. TYPING & DICTÉE COCKPIT (CHỦ ĐẠO - TỐI GIẢN, TẬP TRUNG CAO ĐỘ) -->
+    <section class="tab-content active" id="viewTyping">
+      <div class="zen-typing-card">
+        <!-- Thanh trạng thái mảnh và thanh lịch -->
+        <div class="zen-card-top">
+          <div class="zen-meta-left">
+            <span class="zen-cat-label" id="typingCategory">1. Chào hỏi</span>
+            <span class="zen-dot">•</span>
+            <span class="zen-pos-label" id="typingPos">Giao tiếp</span>
+            <span class="zen-dot">•</span>
+            <span class="zen-counter" id="typingCounter">1 / 721</span>
+          </div>
+
+          <!-- Chuyển chế độ Gõ thường vs Dictée -->
+          <div class="zen-mode-toggle">
+            <button type="button" class="zen-mode-btn active" id="btnModeVocabTyping">
+              ✍️ Gõ từ
+            </button>
+            <button type="button" class="zen-mode-btn" id="btnModePureDictee">
+              🎧 Dictée
+            </button>
+          </div>
+
+          <div class="zen-meta-right">
+            <button type="button" class="zen-shuffle-btn" id="typingShuffleBtn" title="Xáo trộn ngẫu nhiên thứ tự từ vựng [F8 hoặc Alt+S]">🔀 Trộn</button>
+            <span class="zen-stat-pill" title="Đúng">✓ <strong id="typingCorrectCount">0</strong></span>
+            <span class="zen-stat-pill text-warn" title="Cần ôn lại">✗ <strong id="typingRetryCount">0</strong></span>
+            <span class="zen-queue-pill hidden" id="typingQueueBadge" title="Hàng đợi từ chưa thuộc">🔁 <strong id="typingQueueCount">0</strong></span>
+          </div>
+        </div>
+
+        <!-- Trọng tâm: Nghĩa tiếng Việt & Gợi ý chữ cái -->
+        <div class="zen-prompt-area">
+          <div class="zen-meaning-wrap" id="typingMeaningWrap">
+            <div class="zen-meaning" id="typingMeaning">xin chào / chào buổi sáng</div>
+            <div class="zen-blur-overlay hidden" id="dicteeBlurMask" title="Nhấp hoặc bấm Ctrl+M để hé lộ">
+              <span class="desktop-only-inline">🎧 Dictée: Nghĩa đang ẩn • Bấm <strong>Ctrl+M</strong> để mở</span>
+              <span class="mobile-only-inline">🎧 Dictée: Nghĩa đang ẩn • <strong>Chạm để mở</strong></span>
+            </div>
+          </div>
+
+          <!-- Ô hiển thị gợi ý mở dần (Slots) -->
+          <div class="zen-hint-row" id="hintLettersRow">
+            <!-- Slots dynamically generated -->
+          </div>
+        </div>
+
+        <!-- Ô nhập chữ chính & các nút tích hợp tinh gọn -->
+        <form class="zen-input-form" id="typingForm" autocomplete="off">
+          <div class="zen-input-group">
+            <button type="button" class="zen-audio-btn" id="typingSpeakBtn" title="Nghe lại [Ctrl+Space hoặc F3]">
+              🔊
+            </button>
+            <input type="text" id="typingInput" class="zen-input" placeholder="Gõ từ tiếng Pháp..." enterkeyhint="done" inputmode="text" autofocus autocorrect="off" autocapitalize="none" spellcheck="false">
+            <button type="button" class="zen-audio-slow-btn" id="typingSpeakSlowBtn" title="Nghe chậm 0.6x [F4]">
+              🐢 0.6x
+            </button>
+            <button type="submit" class="btn btn-primary btn-submit-zen" id="typingSubmitBtn" title="Kiểm tra [Enter]">
+              ↵
+            </button>
+          </div>
+        </form>
+
+        <!-- Ký tự đặc biệt tiếng Pháp (Gọn gàng, có thể mở/đóng) -->
+        <div class="zen-accents-bar">
+          <div class="zen-smart-hint">
+            <span>⚡ Gõ nhanh: <code>e'</code>➔<strong>é</strong>, <code>e^</code>➔<strong>ê</strong>, <code>c,</code>➔<strong>ç</strong>, <code>a`</code>➔<strong>à</strong></span>
+          </div>
+          <div class="zen-accents-actions">
+            <label class="zen-checkbox" title="Chấp nhận từ gõ không dấu">
+              <input type="checkbox" id="chkLenientAccents">
+              <span>Chấm linh hoạt</span>
+            </label>
+            <button type="button" class="zen-toggle-accents-btn" id="btnToggleAccents" title="Hiện danh sách phím ký tự">
+              Ký tự đặc biệt ▾
+            </button>
+          </div>
+        </div>
+
+        <!-- Bàn phím ký tự mở rộng (mặc định ẩn để gọn mắt) -->
+        <div class="zen-accents-drawer hidden" id="zenAccentsDrawer">
+          <div class="zen-accents-list">
+            <button type="button" class="zen-acc-btn" data-char="é">é</button>
+            <button type="button" class="zen-acc-btn" data-char="è">è</button>
+            <button type="button" class="zen-acc-btn" data-char="ê">ê</button>
+            <button type="button" class="zen-acc-btn" data-char="ë">ë</button>
+            <button type="button" class="zen-acc-btn" data-char="à">à</button>
+            <button type="button" class="zen-acc-btn" data-char="â">â</button>
+            <button type="button" class="zen-acc-btn" data-char="ù">ù</button>
+            <button type="button" class="zen-acc-btn" data-char="ç">ç</button>
+            <button type="button" class="zen-acc-btn" data-char="î">î</button>
+            <button type="button" class="zen-acc-btn" data-char="ï">ï</button>
+            <button type="button" class="zen-acc-btn" data-char="ô">ô</button>
+            <button type="button" class="zen-acc-btn" data-char="œ">œ</button>
+          </div>
+          <label class="zen-checkbox" title="Tự sửa e' thành é, c, thành ç">
+            <input type="checkbox" id="chkSmartAccents" checked>
+            <span>Tự sửa dấu khi gõ</span>
+          </label>
+        </div>
+
+        <!-- Banner kết quả / Hiện đáp án -->
+        <div class="zen-result-banner hidden" id="typingResultBanner">
+          <div class="zen-banner-text" id="typingBannerContent"></div>
+          <button type="button" class="btn btn-sm btn-primary" id="typingNextBtn">Từ tiếp <span class="desktop-only-inline">[Enter] </span>➔</button>
+        </div>
+
+        <!-- Thanh phím tắt gọn 1 dòng duy nhất ở đáy thẻ -->
+        <div class="zen-shortcuts-dock">
+          <button type="button" class="zen-hotkey-item touch-primary-action" id="hkKeyTab"><kbd>Tab</kbd><span class="hk-mobile-icon">💡</span> Gợi ý</button>
+          <span class="zen-dock-sep">•</span>
+          <button type="button" class="zen-hotkey-item desktop-only-flex" id="hkKeyEnter"><kbd>Enter</kbd> Kiểm tra/Tiếp</button>
+          <span class="zen-dock-sep">•</span>
+          <button type="button" class="zen-hotkey-item touch-primary-action" id="hkKeyReveal"><kbd>Ctrl+Enter</kbd><span class="hk-mobile-icon">👁️</span> Đáp án</button>
+          <span class="zen-dock-sep">•</span>
+          <button type="button" class="zen-hotkey-item desktop-only-flex" id="hkKeyAudio"><kbd>Ctrl+Space</kbd> Nghe</button>
+          <span class="zen-dock-sep">•</span>
+          <button type="button" class="zen-hotkey-item desktop-only-flex" id="hkKeySlowAudio"><kbd>F4</kbd> Nghe 0.6x</button>
+          <span class="zen-dock-sep">•</span>
+          <button type="button" class="zen-hotkey-item touch-primary-action" id="hkKeySkip"><kbd>Esc</kbd><span class="hk-mobile-icon">⏭️</span> Bỏ qua</button>
+          <span class="zen-dock-sep">•</span>
+          <button type="button" class="zen-hotkey-item touch-primary-action" id="hkKeyMeaning"><kbd>Ctrl+M</kbd><span class="hk-mobile-icon">🙈</span> <span class="desktop-only-inline">Ẩn/Hiện nghĩa</span><span class="mobile-only-inline">Nghĩa</span></button>
+          <span class="zen-dock-sep">•</span>
+          <button type="button" class="zen-hotkey-item desktop-only-flex" id="hkKeyShuffle"><kbd>F8</kbd> Trộn từ</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. FLASHCARD 3D VIEW (TINH GỌN) -->
+    <section class="tab-content" id="viewFlashcards">
+      <div class="clean-study-toolbar">
+        <div class="toolbar-left">
+          <span class="card-counter" id="fcCounter">1 / 721</span>
+          <span class="category-indicator" id="fcCategoryBadge">1. Chào hỏi</span>
+        </div>
+        <div class="toolbar-right">
+          <button class="toolbar-btn" id="fcFlipDirBtn">🔄 <span id="fcFlipDirLabel">FR ➔ VI</span></button>
+          <button class="toolbar-btn" id="fcShuffleBtn">🔀 Trộn</button>
+          <button class="toolbar-btn" id="fcAutoPlayBtn">▶️ Tự chạy</button>
+          <button class="toolbar-btn star-btn" id="fcStarBtn"><span id="fcStarIcon">☆</span></button>
+        </div>
+      </div>
+
+      <div class="flashcard-scene" id="fcScene">
+        <div class="flashcard-3d" id="flashcardElement">
+          <div class="card-face card-front">
+            <div class="face-header">
+              <span class="face-tag" id="fcFrontTag">FRANÇAIS</span>
+              <button class="sound-bubble-btn" id="fcSpeakFrontBtn" title="Nghe đọc [Phím S]">🔊</button>
+            </div>
+            <div class="face-body">
+              <div class="fc-word" id="fcFrontWord">bonjour</div>
+              <div class="fc-subtext" id="fcFrontSub">Nom masc. • Chào hỏi</div>
+            </div>
+            <div class="face-footer"><span class="flip-hint"><span class="desktop-only-inline">Nhấp thẻ hoặc bấm <strong>Space</strong> để lật</span><span class="mobile-only-inline">Chạm để lật • Vuốt ngang chuyển thẻ</span></span></div>
+          </div>
+          <div class="card-face card-back">
+            <div class="face-header">
+              <span class="face-tag tag-vi" id="fcBackTag">TIẾNG VIỆT</span>
+              <button class="sound-bubble-btn" id="fcSpeakBackBtn">🔊</button>
+            </div>
+            <div class="face-body">
+              <div class="fc-meaning" id="fcBackMeaning">xin chào / chào buổi sáng</div>
+              <div class="fc-original-term" id="fcBackOriginal">bonjour</div>
+              <div class="fc-notes" id="fcBackNotes"></div>
+            </div>
+            <div class="face-footer"><span class="flip-hint"><span class="desktop-only-inline">Nhấp thẻ để lật lại</span><span class="mobile-only-inline">Chạm lật lại • Vuốt ngang chuyển thẻ</span></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="fc-controls">
+        <button class="btn btn-circle" id="fcPrevBtn" title="Từ trước [Mũi tên trái]">‹</button>
+        <div class="rating-buttons">
+          <button class="btn btn-rate btn-danger" id="fcRateHard">❌ Chưa nhớ <span class="desktop-only-inline">[1]</span></button>
+          <button class="btn btn-rate btn-warning" id="fcRateMed">🤔 Đang nhớ <span class="desktop-only-inline">[2]</span></button>
+          <button class="btn btn-rate btn-success" id="fcRateEasy">✅ Đã thuộc <span class="desktop-only-inline">[3]</span></button>
+        </div>
+        <button class="btn btn-circle" id="fcNextBtn" title="Từ tiếp theo [Mũi tên phải]">›</button>
+      </div>
+    </section>
+
+    <!-- 3. TRẮC NGHIỆM VIEW (QUIZ) -->
+    <section class="tab-content" id="viewQuiz">
+      <div class="quiz-setup-card" id="quizSetupCard">
+        <h2>🎯 Trắc Nghiệm Phản Xạ Từ Vựng</h2>
+        <div class="quiz-config-grid">
+          <div class="config-item">
+            <label>Chế độ:</label>
+            <select id="quizModeSelect" class="styled-select">
+              <option value="fr-to-vi">🇫🇷 Tiếng Pháp ➔ Nghĩa tiếng Việt</option>
+              <option value="vi-to-fr">🇻🇳 Tiếng Việt ➔ Từ tiếng Pháp</option>
+            </select>
+          </div>
+          <div class="config-item">
+            <label>Số lượng:</label>
+            <select id="quizCountSelect" class="styled-select">
+              <option value="10">10 câu</option>
+              <option value="20" selected>20 câu</option>
+              <option value="40">40 câu</option>
+              <option value="all">Toàn bộ chủ đề</option>
+            </select>
+          </div>
+          <div class="config-item">
+            <label>Đếm giờ:</label>
+            <select id="quizTimerSelect" class="styled-select">
+              <option value="0">Không giới hạn</option>
+              <option value="15" selected>15 giây/câu</option>
+              <option value="30">30 giây/câu</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-lg" id="btnStartQuiz">🚀 Bắt đầu bài thi</button>
+      </div>
+
+      <div class="quiz-arena hidden" id="quizArena">
+        <div class="quiz-header-bar">
+          <div class="quiz-progress-info">
+            <span class="quiz-qnum" id="quizCurrentQNum">Câu 1/20</span>
+            <div class="quiz-progress-bar-bg"><div class="quiz-progress-bar-fill" id="quizProgressBarFill"></div></div>
+          </div>
+          <div class="quiz-stats-live">
+            <span class="quiz-streak-pill" id="quizStreakPill">🔥 Streak: <strong id="quizStreakVal">0</strong></span>
+            <span class="quiz-timer-pill" id="quizTimerPill">⏱️ <span id="quizTimeRemaining">15s</span></span>
+          </div>
+        </div>
+
+        <div class="question-box">
+          <div class="question-header">
+            <span class="question-tag" id="questionCategoryTag">Chủ đề</span>
+            <button class="sound-bubble-btn" id="quizQuestionSpeakBtn">🔊</button>
+          </div>
+          <div class="question-prompt" id="quizQuestionPrompt">bonjour</div>
+          <div class="question-hint" id="quizQuestionHint"></div>
+        </div>
+
+        <div class="answers-grid" id="quizAnswersGrid"></div>
+
+        <div class="quiz-feedback-bar hidden" id="quizFeedbackBar">
+          <div class="feedback-text" id="quizFeedbackText"></div>
+          <button class="btn btn-primary" id="btnQuizNext">Tiếp theo ➔</button>
+        </div>
+      </div>
+
+      <div class="quiz-results-card hidden" id="quizResultsCard">
+        <div class="results-trophy" id="resultsTrophy">🏆</div>
+        <h2 id="resultsTitle">Hoàn thành bài thi!</h2>
+        <div class="results-score-big"><span id="resultsScore">18</span> / <span id="resultsTotal">20</span> (<span id="resultsPercent">90%</span>)</div>
+        <div class="results-actions">
+          <button class="btn btn-primary" id="btnRetryQuiz">🔄 Làm lại</button>
+          <button class="btn btn-secondary hidden" id="btnReviewWrongQuiz">❌ Ôn câu sai (<span id="wrongCountBadge">0</span>)</button>
+          <button class="btn btn-outline" id="btnBackToQuizSetup">Cấu hình khác</button>
+        </div>
+        <div class="wrong-answers-container hidden" id="wrongAnswersContainer">
+          <div class="wrong-list" id="wrongAnswersList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. GOM CÁC MINI-GAME VÀO 1 TAB DUY NHẤT (GỌN GÀNG) -->
+    <section class="tab-content" id="viewGames">
+      <div class="games-nav-pills">
+        <button class="game-pill-btn active" data-game="listening">🎧 Luyện nghe phản xạ</button>
+        <button class="game-pill-btn" data-game="sprint">⚡ Đua tốc độ 60s</button>
+        <button class="game-pill-btn" data-game="scramble">🔤 Đảo chữ Scramble</button>
+        <button class="game-pill-btn" data-game="matching">🧩 Nối từ</button>
+      </div>
+
+      <!-- Sub-Game 1: Luyện Nghe -->
+      <div class="game-subview" id="subGameListening">
+        <div class="listening-card">
+          <div class="listening-header-bar">
+            <span class="card-counter" id="listenCounter">Câu 1 / 20</span>
+            <div class="listening-streak-box">🔥 Streak: <strong id="listenStreakVal">0</strong></div>
+          </div>
+          <div class="audio-visualizer-box">
+            <div class="audio-waves" id="audioWaves">
+              <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+            </div>
+            <div class="audio-play-actions">
+              <button class="btn btn-primary" id="listenPlayBtn">🔊 Phát lại âm thanh</button>
+              <button class="btn btn-secondary" id="listenPlaySlowBtn">🐢 Nghe chậm 0.6x</button>
+            </div>
+          </div>
+          <div class="answers-grid" id="listenAnswersGrid"></div>
+          <div class="quiz-feedback-bar hidden" id="listenFeedbackBar">
+            <div class="feedback-text" id="listenFeedbackText"></div>
+            <button class="btn btn-primary" id="btnListenNext">Tiếp theo ➔</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-Game 2: Speed Sprint 60s -->
+      <div class="game-subview hidden" id="subGameSprint">
+        <div class="sprint-container">
+          <div class="sprint-intro-card" id="sprintIntroCard">
+            <h2>⚡ Đua Tốc Độ 60 Giây</h2>
+            <p>Xác định từ tiếng Pháp và nghĩa tiếng Việt có khớp nhau không. Phím A: Sai • Phím D: Đúng</p>
+            <p>Kỷ lục của bạn: <strong id="sprintHighScore">0</strong> điểm</p>
+            <button class="btn btn-sprint btn-lg" id="btnStartSprint">🚀 Bắt đầu 60s!</button>
+          </div>
+
+          <div class="sprint-arena hidden" id="sprintArena">
+            <div class="sprint-hud">
+              <div class="sprint-timer-circle"><span class="sprint-time-val" id="sprintTimerNum">60</span>s</div>
+              <div class="sprint-scores">
+                <div class="hud-item">Điểm: <strong id="sprintScoreVal">0</strong></div>
+                <div class="hud-item hud-multiplier" id="sprintMultiplier">x1 COMBO</div>
+              </div>
+            </div>
+            <div class="sprint-card">
+              <div class="sprint-prompt-fr" id="sprintPromptFr">bonjour</div>
+              <div class="sprint-equals-sign">=</div>
+              <div class="sprint-prompt-vi" id="sprintPromptVi">xin chào</div>
+              <div class="sprint-flash-indicator" id="sprintFlashIndicator"></div>
+            </div>
+            <div class="sprint-decision-buttons">
+              <button class="btn-sprint-choice btn-false" id="btnSprintFalse">❌ SAI <span class="desktop-only-inline">[A]</span></button>
+              <button class="btn-sprint-choice btn-true" id="btnSprintTrue">✅ ĐÚNG <span class="desktop-only-inline">[D]</span></button>
+            </div>
+          </div>
+
+          <div class="sprint-results-card hidden" id="sprintResultsCard">
+            <h2>⚡ Hết Giờ!</h2>
+            <div class="sprint-final-score" id="sprintFinalScore">0</div>
+            <p id="sprintResultMsg"></p>
+            <button class="btn btn-sprint" id="btnRetrySprint">Chơi lại ván mới</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-Game 3: Scramble Anagram -->
+      <div class="game-subview hidden" id="subGameScramble">
+        <div class="scramble-card">
+          <div class="scramble-header-bar">
+            <span class="card-counter" id="scrambleCounter">1 / 721</span>
+            <span class="category-indicator" id="scrambleCategoryBadge">Chủ đề</span>
+            <button class="sound-bubble-btn" id="scrambleSpeakBtn">🔊</button>
+          </div>
+          <div class="scramble-vi-meaning" id="scrambleViMeaning">xin chào</div>
+          <div class="scramble-hint-sub" id="scrambleSubtext"></div>
+          <div class="scramble-slots-wrap" id="scrambleSlots"></div>
+          <div class="scramble-tiles-wrap" id="scrambleTiles"></div>
+          <div class="scramble-controls">
+            <button class="btn btn-outline btn-sm" id="btnScrambleClear">Xóa xếp lại</button>
+            <button class="btn btn-outline btn-sm" id="btnScrambleHint">💡 Gợi ý 1 chữ</button>
+            <button class="btn btn-outline btn-sm" id="btnScrambleSkip">Bỏ qua</button>
+          </div>
+          <div class="scramble-feedback hidden" id="scrambleFeedback"></div>
+        </div>
+      </div>
+
+      <!-- Sub-Game 4: Matching Pairs -->
+      <div class="game-subview hidden" id="subGameMatching">
+        <div class="matching-container">
+          <div class="matching-stats-bar">
+            <span>⏱️ <strong id="matchTimer">00:00</strong></span>
+            <span>Cặp: <strong id="matchPairsRemaining">6/6</strong></span>
+            <span>Thử: <strong id="matchTriesCount">0</strong></span>
+            <button class="btn btn-sm btn-primary" id="matchRestartBtn">Ván mới</button>
+          </div>
+          <div class="matching-board" id="matchingBoard"></div>
+          <div class="match-victory-card hidden" id="matchVictoryCard">
+            <h3>🎉 Ghép đúng tất cả các cặp!</h3>
+            <p id="matchVictoryDesc"></p>
+            <button class="btn btn-primary" id="matchPlayAgainBtn">Chơi tiếp</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. EXPLORER / DICTIONARY VIEW (TINH GỌN) -->
+    <section class="tab-content" id="viewExplorer">
+      <div class="explorer-card">
+        <div class="explorer-header">
+          <div class="explorer-search-row">
+            <input type="text" id="explorerSearchInput" placeholder="🔍 Tìm nhanh tiếng Pháp hoặc tiếng Việt..." class="search-input">
+            <button class="btn btn-outline btn-print-sheet" id="printCheatSheetBtn" title="In hoặc lưu PDF bảng từ vựng">🖨️ In từ vựng (PDF)</button>
+          </div>
+          <div class="filter-chips" id="statusFilterChips">
+            <button class="chip active" data-status="all">Tất cả (<span id="chipAllCount">721</span>)</button>
+            <button class="chip" data-status="mastered">Đã thuộc (<span id="chipMasteredCount">0</span>)</button>
+            <button class="chip" data-status="learning">Cần ôn (<span id="chipLearningCount">0</span>)</button>
+            <button class="chip" data-status="starred">⭐ Sao (<span id="chipStarredCount">0</span>)</button>
+          </div>
+        </div>
+        <div class="vocab-items-list" id="vocabItemsList"></div>
+      </div>
+    </section>
+
+    <!-- 6. DASHBOARD / TIẾN ĐỘ VIEW (TINH GỌN) -->
+    <section class="tab-content" id="viewDashboard">
+      <div class="clean-dashboard-grid">
+        <!-- Vòng tròn và các số liệu cốt lõi -->
+        <div class="dashboard-summary-card">
+          <div class="summary-ring-wrap">
+            <svg class="progress-ring" width="120" height="120">
+              <circle class="progress-ring-circle-bg" stroke-width="10" cx="60" cy="60" r="50"></circle>
+              <circle class="progress-ring-circle" id="overallProgressRing" stroke-width="10" cx="60" cy="60" r="50"></circle>
+            </svg>
+            <div class="progress-ring-text">
+              <span class="progress-percent" id="overallPercent">0%</span>
+            </div>
+          </div>
+          <div class="summary-stat-numbers">
+            <div class="dashboard-user-badges">
+              <span class="user-lvl-tag" id="userLevelBadge">Lv.1</span>
+              <span class="user-xp-tag"><span id="userCurrentXp">0</span> XP</span>
+              <span class="streak-tag">🔥 <strong id="streakCount">1</strong> ngày liên tục</span>
+            </div>
+            <div>Tổng từ vựng: <strong id="statTotalWords">721</strong></div>
+            <div>Đã thuộc vững: <strong class="text-success" id="statMasteredWords">0</strong></div>
+            <div>Cần học thêm: <strong class="text-warn" id="statLearningWords">0</strong></div>
+            <div>Gắn sao: <strong class="text-star" id="statStarredWords">0</strong></div>
+          </div>
+        </div>
+
+        <!-- Hộp Leitner gọn -->
+        <div class="dashboard-leitner-card">
+          <h4>📦 4 Hộp Ghi Nhớ Leitner</h4>
+          <div class="leitner-mini-row">
+            <div class="l-mini-box b1">Hộp 1 (Mới): <strong id="leitnerBox1Count">721</strong></div>
+            <div class="l-mini-box b2">Hộp 2 (Tạm): <strong id="leitnerBox2Count">0</strong></div>
+            <div class="l-mini-box b3">Hộp 3 (Tốt): <strong id="leitnerBox3Count">0</strong></div>
+            <div class="l-mini-box b4">Hộp 4 (Vững): <strong id="leitnerBox4Count">0</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Danh sách tiến độ các chủ đề -->
+      <div class="section-card">
+        <h3>📂 Tiến độ 16 chuyên đề (Bấm để ôn tập)</h3>
+        <div class="topics-grid" id="topicsProgressGrid"></div>
+      </div>
+
+      <!-- Sao lưu gọn -->
+      <div class="clean-backup-row">
+        <button class="btn btn-sm btn-ghost" id="btnExportData">📤 Xuất file sao lưu</button>
+        <label class="btn btn-sm btn-ghost file-label">
+          📥 Nhập sao lưu
+          <input type="file" id="importFileInput" accept=".json" style="display:none;">
+        </label>
+        <button class="btn btn-sm btn-danger-ghost" id="btnResetData">⚠️ Đặt lại tiến độ</button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Modal in bảng từ vựng (PDF Cheat Sheet) -->
+  <div class="modal-overlay hidden" id="printModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>🖨️ In Bảng Từ Vựng B2</h3>
+        <button class="btn-close-modal" id="btnClosePrintModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="print-controls-row">
+          <select id="printTopicSelect" class="styled-select"></select>
+          <button class="btn btn-primary" id="btnExecutePrint">Mở hộp thoại In / Lưu PDF</button>
+        </div>
+        <div class="print-preview-container" id="printPreviewContainer"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Scripts -->
+  <script src="vocab_data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
