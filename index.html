@@ -30,10 +30,11 @@
 
       <!-- Navigation Tabs tinh gọn -->
       <nav class="main-nav" id="mainNav">
-        <button class="nav-tab active" data-tab="typing"><span class="nav-icon">✍️</span><span class="nav-label">Luyện gõ</span></button>
+        <button class="nav-tab active" data-tab="typing"><span class="nav-icon">✍️</span><span class="nav-label"><span class="desktop-only-inline">Luyện gõ</span><span class="mobile-only-inline">Gõ từ</span></span></button>
+        <button class="nav-tab" data-tab="speaking"><span class="nav-icon">🎤</span><span class="nav-label">Phát âm</span></button>
         <button class="nav-tab" data-tab="flashcards"><span class="nav-icon">🎴</span><span class="nav-label">Thẻ từ</span></button>
-        <button class="nav-tab" data-tab="quiz"><span class="nav-icon">🎯</span><span class="nav-label">Trắc nghiệm</span></button>
-        <button class="nav-tab" data-tab="games"><span class="nav-icon">🎮</span><span class="nav-label">Trò chơi</span></button>
+        <button class="nav-tab" data-tab="quiz"><span class="nav-icon">🎯</span><span class="nav-label"><span class="desktop-only-inline">Trắc nghiệm</span><span class="mobile-only-inline">Quiz</span></span></button>
+        <button class="nav-tab" data-tab="games"><span class="nav-icon">🎮</span><span class="nav-label"><span class="desktop-only-inline">Trò chơi</span><span class="mobile-only-inline">Game</span></span></button>
         <button class="nav-tab" data-tab="explorer"><span class="nav-icon">📖</span><span class="nav-label">Tra cứu</span></button>
         <button class="nav-tab" data-tab="dashboard"><span class="nav-icon">📊</span><span class="nav-label">Tiến độ</span></button>
       </nav>
@@ -180,6 +181,135 @@
           <button type="button" class="zen-hotkey-item touch-primary-action" id="hkKeyMeaning"><kbd>Ctrl+M</kbd><span class="hk-mobile-icon">🙈</span> <span class="desktop-only-inline">Ẩn/Hiện nghĩa</span><span class="mobile-only-inline">Nghĩa</span></button>
           <span class="zen-dock-sep">•</span>
           <button type="button" class="zen-hotkey-item desktop-only-flex" id="hkKeyShuffle"><kbd>F8</kbd> Trộn từ</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1B. LUYỆN PHÁT ÂM & BẮT LỖI PHÁT ÂM (AI SPEECH RECOGNITION + SHADOWING) -->
+    <section class="tab-content" id="viewSpeaking">
+      <div class="zen-typing-card speak-card">
+        <!-- Thanh trạng thái trên cùng -->
+        <div class="zen-card-top speak-card-top">
+          <div class="zen-meta-left">
+            <span class="zen-cat-label" id="speakCategory">1. Chào hỏi</span>
+            <span class="zen-dot">•</span>
+            <span class="zen-pos-label" id="speakPos">Giao tiếp</span>
+            <span class="zen-dot">•</span>
+            <span class="zen-counter" id="speakCounter">1 / 721</span>
+          </div>
+
+          <!-- Chuyển chế độ AI Bắt lỗi vs Ghi âm đối chiếu -->
+          <div class="zen-mode-toggle speak-mode-toggle">
+            <button type="button" class="zen-mode-btn active" id="btnSpeakModeAI" title="Dùng bộ nhận diện giọng nói fr-FR để bắt lỗi phát âm">
+              🎯 AI Bắt lỗi
+            </button>
+            <button type="button" class="zen-mode-btn" id="btnSpeakModeShadow" title="Ghi âm giọng đọc và phát đối chiếu Giọng mẫu ➔ Giọng bạn">
+              🎙️ Đối chiếu
+            </button>
+          </div>
+
+          <div class="zen-meta-right">
+            <button type="button" class="zen-shuffle-btn" id="speakSourceToggleBtn" title="Chuyển giữa từ vựng theo chủ đề và bộ cặp âm dễ nhầm (tu/tout, ils sont/ils ont...)">🎯 Cặp dễ nhầm</button>
+            <button type="button" class="zen-shuffle-btn" id="speakShuffleBtn" title="Xáo trộn danh sách từ">🔀 Trộn</button>
+            <span class="zen-stat-pill" title="Đọc đúng">✓ <strong id="speakCorrectCount">0</strong></span>
+            <span class="zen-stat-pill text-warn" title="Cần sửa lại">✗ <strong id="speakRetryCount">0</strong></span>
+            <span class="zen-queue-pill hidden" id="speakQueueBadge" title="Từ cần luyện phát âm lại">🔁 <strong id="speakQueueCount">0</strong></span>
+          </div>
+        </div>
+
+        <!-- Thanh trạng thái tương thích trình duyệt / iPhone -->
+        <div class="speak-compat-banner" id="speakCompatBanner">
+          <span class="speak-compat-dot" id="speakCompatDot"></span>
+          <span class="speak-compat-text" id="speakCompatText">Đang kiểm tra Micro & bộ nhận diện tiếng Pháp (fr-FR)...</span>
+        </div>
+
+        <!-- Khu vực hiển thị từ / cụm từ cần đọc -->
+        <div class="speak-prompt-box">
+          <div class="speak-target-word" id="speakTargetWord">bonjour</div>
+          <div class="speak-meaning" id="speakMeaning">xin chào / chào buổi sáng</div>
+          <div class="speak-contrast-hint hidden" id="speakContrastHint"></div>
+
+          <div class="speak-model-actions">
+            <button type="button" class="btn btn-sm btn-outline speak-model-btn" id="speakModelBtn" title="Nghe giọng bản xứ đọc mẫu [Phím S]">
+              🔊 Nghe mẫu
+            </button>
+            <button type="button" class="btn btn-sm btn-outline speak-model-btn" id="speakModelSlowBtn" title="Nghe giọng mẫu tốc độ chậm 0.6x">
+              🐢 Chậm 0.6x
+            </button>
+          </div>
+        </div>
+
+        <!-- Khu vực nút Micro trung tâm -->
+        <div class="speak-mic-stage">
+          <button type="button" class="speak-mic-btn" id="speakMicBtn" aria-label="Bấm để đọc tiếng Pháp">
+            <span class="speak-mic-ring"></span>
+            <span class="speak-mic-icon" id="speakMicIcon">🎤</span>
+          </button>
+
+          <div class="speak-wave-bars" id="speakWaveBars" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+
+          <div class="speak-live-status" id="speakLiveStatus">
+            Bấm nút Micro và đọc to từ tiếng Pháp ở trên
+          </div>
+          <div class="speak-interim-text hidden" id="speakInterimText"></div>
+        </div>
+
+        <!-- Khung kết quả bắt lỗi & phát đối chiếu -->
+        <div class="speak-result-card hidden" id="speakResultCard">
+          <div class="speak-result-header" id="speakResultHeader"></div>
+          <div class="speak-heard-box hidden" id="speakHeardBox"></div>
+          <div class="speak-diff-grid hidden" id="speakDiffGrid"></div>
+          <div class="speak-phonetic-tip hidden" id="speakPhoneticTip"></div>
+
+          <!-- Bảng điều khiển phát đối chiếu: Giọng mẫu -> Giọng bạn -->
+          <div class="speak-compare-deck hidden" id="speakCompareDeck">
+            <button type="button" class="btn speak-compare-btn" id="speakCompareBtn" title="Phát nối tiếp Giọng bản xứ ➔ Giọng bạn vừa đọc [Phím R]">
+              🔁 Nghe lại đối chiếu (Giọng mẫu ➔ Giọng bạn)
+            </button>
+            <div class="speak-compare-sub-actions">
+              <button type="button" class="btn btn-sm btn-outline" id="speakPlayModelAgainBtn">🔊 Giọng mẫu</button>
+              <button type="button" class="btn btn-sm btn-outline" id="speakPlayUserBtn">▶️ Giọng bạn</button>
+              <button type="button" class="btn btn-sm btn-outline hidden" id="speakRecordCompareBtn">🎙️ Ghi giọng mình đối chiếu</button>
+            </div>
+            <div class="speak-compare-phase hidden" id="speakComparePhase"></div>
+          </div>
+
+          <!-- Đánh giá tự chọn cho chế độ Shadowing -->
+          <div class="speak-shadow-actions hidden" id="speakShadowActions">
+            <button type="button" class="btn btn-sm btn-danger" id="speakShadowRetryBtn">🔁 Chưa chuẩn, luyện lại</button>
+            <button type="button" class="btn btn-sm btn-success" id="speakShadowPassBtn">✅ Đọc tốt, qua câu tiếp</button>
+          </div>
+        </div>
+
+        <!-- Tùy chọn & Điều hướng cuối thẻ -->
+        <div class="speak-footer-bar">
+          <div class="speak-options-group">
+            <label class="zen-checkbox" title="Tự phát nối tiếp Giọng mẫu ➔ Giọng bạn ngay khi máy bắt được lỗi sai">
+              <input type="checkbox" id="chkSpeakAutoCompare" checked>
+              <span>Tự phát đối chiếu khi sai</span>
+            </label>
+            <label class="zen-checkbox" title="Tự động chuyển sang câu tiếp theo sau khi đọc đúng">
+              <input type="checkbox" id="chkSpeakAutoNext" checked>
+              <span>Tự qua câu khi đúng</span>
+            </label>
+          </div>
+
+          <div class="speak-nav-actions">
+            <button type="button" class="btn btn-sm btn-outline" id="speakPrevBtn" title="Từ trước [←]">‹ Trước</button>
+            <button type="button" class="btn btn-sm btn-primary" id="speakNextBtn" title="Từ tiếp theo [→]">Từ tiếp ➔</button>
+          </div>
+        </div>
+
+        <div class="speak-shortcuts-hint desktop-only-flex">
+          <span><kbd>Space</kbd> Bật/Tắt Micro</span>
+          <span class="zen-dock-sep">•</span>
+          <span><kbd>R</kbd> Nghe đối chiếu (Mẫu ➔ Bạn)</span>
+          <span class="zen-dock-sep">•</span>
+          <span><kbd>S</kbd> Nghe giọng mẫu</span>
+          <span class="zen-dock-sep">•</span>
+          <span><kbd>←</kbd>/<kbd>→</kbd> Chuyển từ</span>
         </div>
       </div>
     </section>

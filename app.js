@@ -132,6 +132,33 @@
     explorer: {
       searchQuery: '',
       statusFilter: 'all'
+    },
+
+    // 9. Speaking / Pronunciation Error Detection & Shadowing State
+    speaking: {
+      items: [],
+      currentIndex: 0,
+      mode: 'ai', // 'ai' (SpeechRecognition fr-FR) or 'shadow' (MediaRecorder Shadowing)
+      sourceMode: 'topic', // 'topic' or 'confusable'
+      correctCount: 0,
+      retryCount: 0,
+      mistakeQueue: [],
+      isListening: false,
+      isRecording: false,
+      isQuickRecordMode: false,
+      isPlayingCompare: false,
+      autoCompareOnWrong: true,
+      autoNextOnCorrect: true,
+      lastTranscript: '',
+      lastAlternatives: [],
+      recordedAudioUrl: null,
+      recognition: null,
+      mediaRecorder: null,
+      mediaStream: null,
+      audioChunks: [],
+      activeAudioEl: null,
+      autoNextTimer: null,
+      compareSessionId: 0
     }
   };
 
@@ -315,9 +342,10 @@
     };
   }
 
-  function speakFrench(text, rate = null) {
+  function speakFrenchWithCallback(text, rate = null, onDone = null) {
     if (!('speechSynthesis' in window)) {
       showToast('Trình duyệt không hỗ trợ Web Speech API.');
+      if (onDone) onDone();
       return;
     }
     window.speechSynthesis.cancel();
@@ -330,9 +358,10 @@
     }
 
     const cleanText = text.replace(/\(.*?\)/g, '').split('/')[0].trim();
+    const effectiveRate = rate || state.ttsSpeed || 1.0;
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = 'fr-FR';
-    utterance.rate = rate || state.ttsSpeed || 1.0;
+    utterance.rate = effectiveRate;
 
     const voices = cachedVoices.length ? cachedVoices : window.speechSynthesis.getVoices();
     const frVoice = voices.find(v => v.lang.startsWith('fr') && !v.name.includes('Google'));
@@ -343,7 +372,25 @@
       if (anyFrVoice) utterance.voice = anyFrVoice;
     }
 
+    let finished = false;
+    const finishOnce = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(fallbackTimer);
+      if (onDone) onDone();
+    };
+
+    const estimatedMs = Math.max(1600, Math.round((cleanText.length * 145) / effectiveRate) + 1100);
+    const fallbackTimer = setTimeout(finishOnce, estimatedMs);
+
+    utterance.onend = finishOnce;
+    utterance.onerror = finishOnce;
+
     window.speechSynthesis.speak(utterance);
+  }
+
+  function speakFrench(text, rate = null) {
+    speakFrenchWithCallback(text, rate, null);
   }
 
   // --- TOAST NOTIFICATIONS ---
@@ -418,6 +465,9 @@
 
   // --- NAVIGATION CONTROLLER ---
   function switchTab(tabId) {
+    if (state.currentTab === 'speaking' && tabId !== 'speaking') {
+      stopSpeakingActivity();
+    }
     state.currentTab = tabId;
 
     // Ribbon tabs
@@ -439,6 +489,7 @@
     else if (tabId === 'quiz') initQuizSetup();
     else if (tabId === 'listening') initListening();
     else if (tabId === 'typing') initTyping();
+    else if (tabId === 'speaking') initSpeaking();
     else if (tabId === 'sprint') initSprint();
     else if (tabId === 'scramble') initScramble();
     else if (tabId === 'matching') initMatchingGame();
@@ -515,6 +566,10 @@
       if (state.currentTab === 'flashcards') initFlashcards();
       if (state.currentTab === 'listening') initListening();
       if (state.currentTab === 'typing') initTyping();
+      if (state.currentTab === 'speaking') {
+        state.speaking.sourceMode = 'topic';
+        initSpeaking();
+      }
       if (state.currentTab === 'scramble') initScramble();
       if (state.currentTab === 'matching') initMatchingGame();
       if (state.currentTab === 'games') switchGameSubView(currentGameSubView);
@@ -2546,12 +2601,17 @@
         </div>
         <div class="vocab-row-actions">
           <button class="row-btn speak-btn" title="Nghe phát âm">🔊</button>
+          <button class="row-btn pron-btn" title="Luyện phát âm & bắt lỗi từ này">🎤</button>
           <button class="row-btn star-btn ${isStarred ? 'star-active' : ''}" title="Gắn sao">${isStarred ? '★' : '☆'}</button>
         </div>
       `;
 
       row.querySelector('.speak-btn').addEventListener('click', () => {
         speakFrench(w.speech_text || w.french);
+      });
+
+      row.querySelector('.pron-btn').addEventListener('click', () => {
+        openWordInSpeaking(w);
       });
 
       row.querySelector('.star-btn').addEventListener('click', (e) => {
@@ -2694,6 +2754,1097 @@
     });
   }
 
+  // ==========================================================================
+  // 10. PRONUNCIATION ERROR DETECTOR (fr-FR) & SHADOWING CONTROLLER
+  // ==========================================================================
+  const CONFUSABLE_PRONUNCIATION_PAIRS = [
+    { id: 'pron_01', category_id: 0, subcategory: 'Cặp âm u / ou', pos_label: 'Nguyên âm tròn môi', french: 'tu', speech_text: 'tu', vietnamese: 'bạn (ngôi thứ 2 số ít)', contrast_hint: 'Dễ nhầm với "tout" (/tu/). Tròn môi chặt, lưỡi đặt ở vị trí chữ i để phát âm /y/.' },
+    { id: 'pron_02', category_id: 0, subcategory: 'Cặp âm u / ou', pos_label: 'Nguyên âm tròn môi', french: 'tout', speech_text: 'tout', vietnamese: 'tất cả, toàn bộ', contrast_hint: 'Dễ nhầm với "tu" (/ty/). Kéo lưỡi ra sau và chu môi sâu hơn để phát âm /u/.' },
+    { id: 'pron_03', category_id: 0, subcategory: 'Nối âm Liaison', pos_label: 'Cụm từ giao tiếp', french: 'vous avez', speech_text: 'vous avez', vietnamese: 'bạn có / các bạn có', contrast_hint: 'Nối âm /z/ giữa "vous" và "avez": đọc liền "vou-zavez", âm /z/ rung cổ họng.' },
+    { id: 'pron_04', category_id: 0, subcategory: 'Âm câm cuối', pos_label: 'Phó từ thông dụng', french: 'beaucoup', speech_text: 'beaucoup', vietnamese: 'rất nhiều', contrast_hint: 'Âm "eau" đọc là /o/, âm "ou" là /u/, chữ "p" cuối câm hoàn toàn (/boku/).' },
+    { id: 'pron_05', category_id: 0, subcategory: 'Cặp âm s / z', pos_label: 'Phân biệt phụ âm', french: 'ils sont', speech_text: 'ils sont', vietnamese: 'họ là / họ đang ở', contrast_hint: 'Dễ nhầm với "ils ont" (/ilzɔ̃/). Đọc rõ âm /s/ vô thanh (không rung cổ): "il-sông".' },
+    { id: 'pron_06', category_id: 0, subcategory: 'Cặp âm s / z', pos_label: 'Nối âm Liaison', french: 'ils ont', speech_text: 'ils ont', vietnamese: 'họ có', contrast_hint: 'Dễ nhầm với "ils sont" (/ilsɔ̃/). Nối âm /z/ rung cổ rõ ràng: "il-zông".' },
+    { id: 'pron_07', category_id: 0, subcategory: 'Cặp âm u / ou', pos_label: 'Phó từ vị trí', french: 'dessus', speech_text: 'dessus', vietnamese: 'ở bên trên', contrast_hint: 'Dễ nhầm với "dessous" (/dəsu/). Kết thúc bằng âm /y/ tròn môi chặt.' },
+    { id: 'pron_08', category_id: 0, subcategory: 'Cặp âm u / ou', pos_label: 'Phó từ vị trí', french: 'dessous', speech_text: 'dessous', vietnamese: 'ở bên dưới', contrast_hint: 'Dễ nhầm với "dessus" (/dəsy/). Kết thúc bằng âm /u/ kéo lưỡi về sau.' },
+    { id: 'pron_09', category_id: 0, subcategory: 'Âm r Pháp + u/ou', pos_label: 'Danh từ', french: 'la rue', speech_text: 'la rue', vietnamese: 'con đường, con phố', contrast_hint: 'Dễ nhầm với "la roue" (bánh xe). Rung nhẹ lưỡi gà ở âm "r" và kết thúc bằng âm /y/.' },
+    { id: 'pron_10', category_id: 0, subcategory: 'Âm r Pháp + u/ou', pos_label: 'Danh từ', french: 'la roue', speech_text: 'la roue', vietnamese: 'bánh xe', contrast_hint: 'Dễ nhầm với "la rue" (con phố). Âm cuối là /u/ trầm và sâu.' },
+    { id: 'pron_11', category_id: 0, subcategory: 'Cặp âm s / z', pos_label: 'Danh từ', french: 'le poisson', speech_text: 'le poisson', vietnamese: 'con cá', contrast_hint: 'Hai chữ "ss" đọc là /s/ không rung cổ. Nếu rung cổ thành /z/ sẽ thành "le poison" (thuốc độc)!' },
+    { id: 'pron_12', category_id: 0, subcategory: 'Cặp âm s / z', pos_label: 'Danh từ', french: 'le poison', speech_text: 'le poison', vietnamese: 'thuốc độc', contrast_hint: 'Một chữ "s" giữa hai nguyên âm đọc là /z/ rung cổ họng.' },
+    { id: 'pron_13', category_id: 0, subcategory: 'Nguyên âm mũi', pos_label: 'Tính từ', french: 'bon', speech_text: 'bon', vietnamese: 'tốt, ngon', contrast_hint: 'Âm mũi /ɔ̃/: tròn môi, đẩy hơi qua mũi, không bật chữ "n" ở cuối.' },
+    { id: 'pron_14', category_id: 0, subcategory: 'Nguyên âm mũi', pos_label: 'Danh từ', french: 'un banc', speech_text: 'un banc', vietnamese: 'ghế dài công viên', contrast_hint: 'Âm mũi /ɑ̃/ (an/en): mở hàm rộng hơn so với "on", chữ "c" cuối câm.' },
+    { id: 'pron_15', category_id: 0, subcategory: 'Nguyên âm mũi', pos_label: 'Danh từ', french: 'le vin', speech_text: 'le vin', vietnamese: 'rượu vang', contrast_hint: 'Âm mũi /ɛ̃/ (in/ain): khóe miệng hơi kéo ngang như cười nhẹ.' },
+    { id: 'pron_16', category_id: 0, subcategory: 'Nguyên âm mũi', pos_label: 'Danh từ', french: 'le vent', speech_text: 'le vent', vietnamese: 'gió', contrast_hint: 'Âm mũi /ɑ̃/ (en): mở miệng rộng dọc, chữ "t" cuối câm.' },
+    { id: 'pron_17', category_id: 0, subcategory: 'Âm r Pháp', pos_label: 'Giao tiếp', french: 'merci beaucoup', speech_text: 'merci beaucoup', vietnamese: 'cảm ơn rất nhiều', contrast_hint: 'Chú ý âm "r" Pháp nhẹ trong "merci" và âm "p" câm ở cuối "beaucoup".' },
+    { id: 'pron_18', category_id: 0, subcategory: 'Nguyên âm mũi + r', pos_label: 'Giao tiếp', french: 'bonjour', speech_text: 'bonjour', vietnamese: 'xin chào', contrast_hint: 'Âm mũi "on" (/ɔ̃/) + âm "j" (/ʒ/ mềm) + âm "r" cuối nhẹ.' }
+  ];
+
+  const FRENCH_NUMBER_MAP = {
+    '0': 'zero', '1': 'un', '2': 'deux', '3': 'trois', '4': 'quatre',
+    '5': 'cinq', '6': 'six', '7': 'sept', '8': 'huit', '9': 'neuf',
+    '10': 'dix', '11': 'onze', '12': 'douze', '13': 'treize', '14': 'quatorze',
+    '15': 'quinze', '16': 'seize', '17': 'dix sept', '18': 'dix huit', '19': 'dix neuf',
+    '20': 'vingt', '30': 'trente', '40': 'quarante', '50': 'cinquante',
+    '60': 'soixante', '70': 'soixante dix', '80': 'quatre vingts', '90': 'quatre vingt dix',
+    '100': 'cent', '200': 'deux cents', '1000': 'mille'
+  };
+
+  function isIOSDevice() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function getSpeechRecognitionCtor() {
+    return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  }
+
+  function detectSpeakingCapabilities() {
+    const hasSpeechRec = !!getSpeechRecognitionCtor();
+    const hasMediaRecorder = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof window.MediaRecorder !== 'undefined');
+    const isSecure = window.isSecureContext || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    const ios = isIOSDevice();
+    return { hasSpeechRec, hasMediaRecorder, isSecure, ios };
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function normalizeSpokenFrench(str) {
+    let s = normalizeFrenchText(str || '')
+      .replace(/[-–—]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    // Normalize French thousand-separated digits like "1 000" -> "1000"
+    s = s.replace(/\b(\d)\s+(\d{3})\b/g, '$1$2');
+    // Convert standalone digits returned by SpeechRecognition to French words
+    s = s.split(' ').map(tok => FRENCH_NUMBER_MAP[tok] || tok).join(' ');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  function stripLeadingArticle(str) {
+    return str.replace(/^(un|une|le|la|les|des|du|de la|de l'|l')\s*/i, '').trim();
+  }
+
+  function getSpeakDisplayPhrase(word) {
+    if (!word) return '';
+    return (word.speech_text || word.french).replace(/\(.*?\)/g, '').split('/')[0].trim();
+  }
+
+  function evaluatePronunciation(word, alternatives) {
+    const rawForms = buildAcceptedFrenchForms(word.french, word.speech_text || '');
+    const fullTargets = new Set();
+    const coreTargets = new Set();
+
+    rawForms.forEach(form => {
+      const norm = normalizeSpokenFrench(form);
+      if (norm) {
+        fullTargets.add(norm);
+        fullTargets.add(norm.replace(/'/g, ' '));
+      }
+      // Allow optional leading article ONLY for regular dictionary nouns (not confusable pairs)
+      if (!word.contrast_hint) {
+        const core = stripLeadingArticle(norm);
+        if (core && core !== norm && core.length >= 2) {
+          coreTargets.add(core);
+        }
+      }
+    });
+
+    const cleanedAlts = (alternatives || []).map(a => ({
+      raw: (a || '').trim(),
+      norm: normalizeSpokenFrench(a || '')
+    })).filter(a => a.norm);
+
+    for (const alt of cleanedAlts) {
+      if (fullTargets.has(alt.norm) || fullTargets.has(alt.norm.replace(/'/g, ' '))) {
+        return { matched: true, exactArticle: true, heard: alt.raw, bestHeard: cleanedAlts[0]?.raw || alt.raw };
+      }
+    }
+
+    for (const alt of cleanedAlts) {
+      const altCore = stripLeadingArticle(alt.norm);
+      if (coreTargets.has(alt.norm) || (altCore && coreTargets.has(altCore))) {
+        return { matched: true, exactArticle: false, heard: alt.raw, bestHeard: cleanedAlts[0]?.raw || alt.raw };
+      }
+    }
+
+    return {
+      matched: false,
+      exactArticle: false,
+      heard: cleanedAlts[0]?.raw || '',
+      bestHeard: cleanedAlts[0]?.raw || ''
+    };
+  }
+
+  function buildPronunciationDiffHtml(targetDisplay, heardRaw) {
+    const targetTokens = targetDisplay.trim().split(/\s+/).filter(Boolean);
+    const heardTokens = (heardRaw || '').trim().split(/\s+/).filter(Boolean);
+    const normTargetSet = new Set(targetTokens.map(t => normalizeSpokenFrench(t)));
+    const normHeardSet = new Set(heardTokens.map(t => normalizeSpokenFrench(t)));
+
+    const targetHtml = targetTokens.map(tok => {
+      const ok = normHeardSet.has(normalizeSpokenFrench(tok));
+      return `<span class="diff-tok ${ok ? 'tok-ok' : 'tok-miss'}">${escapeHtml(tok)}</span>`;
+    }).join(' ');
+
+    const heardHtml = heardTokens.map(tok => {
+      const ok = normTargetSet.has(normalizeSpokenFrench(tok));
+      return `<span class="diff-tok ${ok ? 'tok-ok' : 'tok-wrong'}">${escapeHtml(tok)}</span>`;
+    }).join(' ');
+
+    return `
+      <div class="speak-diff-col">
+        <span class="speak-diff-label">Đáp án chuẩn</span>
+        <div class="speak-diff-tokens">${targetHtml}</div>
+      </div>
+      <div class="speak-diff-col">
+        <span class="speak-diff-label">Máy nghe thành</span>
+        <div class="speak-diff-tokens">${heardHtml || '<span class="diff-tok tok-wrong">(không rõ)</span>'}</div>
+      </div>
+    `;
+  }
+
+  function analyzeFrenchPhoneticError(targetDisplay, heardRaw) {
+    const t = normalizeSpokenFrench(targetDisplay);
+    const h = normalizeSpokenFrench(heardRaw);
+
+    if ((t.includes('ils sont') && h.includes('ils ont')) || (t.includes('ils ont') && h.includes('ils sont'))) {
+      return '💡 Lỗi nối âm /s/ và /z/: "ils sont" đọc âm /s/ không rung cổ, còn "ils ont" nối âm /z/ có rung cổ họng.';
+    }
+    if ((/\b(tu|rue|du|vu|dessus|plus|sur|jus)\b/.test(t) || /(^|[^o])u/.test(t)) && /ou/.test(h) && !/ou/.test(t)) {
+      return '💡 Lỗi nguyên âm /y/ (u) ➔ /u/ (ou): Khi đọc chữ "u" tiếng Pháp, hãy tròn môi chặt như huýt sáo và đẩy đầu lưỡi ra phía trước (vị trí chữ i).';
+    }
+    if (/ou/.test(t) && /(^|[^o])u/.test(h) && !/ou/.test(h)) {
+      return '💡 Lỗi nguyên âm /u/ (ou) ➔ /y/ (u): Với âm "ou", hãy kéo lưỡi lùi về phía sau và mở sâu khoang miệng hơn.';
+    }
+    if ((/ss/.test(t) && !/ss/.test(h) && /s/.test(h)) || (/vous avez|les amis|nous avons/.test(t))) {
+      return '💡 Chú ý âm /s/ (vô thanh, không rung cổ) và âm /z/ (hữu thanh, rung cổ khi nối âm hoặc chữ "s" đứng giữa 2 nguyên âm).';
+    }
+    if (/(on|om|an|am|en|em|in|im|ain|ein|un)\b/.test(t)) {
+      return '💡 Chú ý nguyên âm mũi (on / an / in): Đẩy luồng hơi vang lên khoang mũi và KHÔNG bật phụ âm "n/m" ở cuối âm tiết.';
+    }
+    if (/r/.test(t)) {
+      return '💡 Gợi ý: Bấm "Nghe lại đối chiếu" để nghe sát nhau Giọng mẫu ➔ Giọng bạn, chú ý âm "r" rung nhẹ ở cuống họng và độ dài nguyên âm.';
+    }
+    return '💡 Gợi ý: Hãy bấm nút "Nghe lại đối chiếu (Giọng mẫu ➔ Giọng bạn)" để tự nghe độ chênh về khẩu hình, âm cuối và nhịp ngắt.';
+  }
+
+  function updateSpeakingCompatBanner() {
+    const sp = state.speaking;
+    const caps = detectSpeakingCapabilities();
+    const banner = document.getElementById('speakCompatBanner');
+    const dot = document.getElementById('speakCompatDot');
+    const text = document.getElementById('speakCompatText');
+    const btnAI = document.getElementById('btnSpeakModeAI');
+    const btnShadow = document.getElementById('btnSpeakModeShadow');
+    if (!banner || !text) return;
+
+    btnAI?.classList.toggle('active', sp.mode === 'ai');
+    btnShadow?.classList.toggle('active', sp.mode === 'shadow');
+
+    if (sp.mode === 'ai') {
+      if (caps.hasSpeechRec && caps.isSecure) {
+        banner.className = 'speak-compat-banner status-ok';
+        if (caps.ios) {
+          text.innerHTML = '🎯 <strong>Safari iPhone (fr-FR):</strong> AI bắt lỗi phát âm đã sẵn sàng! Sau khi máy chấm, bạn có thể bấm <em>Ghi giọng mình đối chiếu</em> để nghe Giọng mẫu ➔ Giọng bạn.';
+        } else if (caps.hasMediaRecorder) {
+          text.innerHTML = '🎯 <strong>AI Nhận diện tiếng Pháp (fr-FR) + Ghi âm đối chiếu sẵn sàng:</strong> 1 lần bấm Micro sẽ vừa chấm lỗi vừa lưu giọng đọc để phát đối chiếu!';
+        } else {
+          text.innerHTML = '🎯 <strong>AI Nhận diện tiếng Pháp (fr-FR) sẵn sàng.</strong> Bấm Micro và đọc to từ bên dưới.';
+        }
+      } else {
+        // Auto fallback to Shadowing mode gracefully
+        sp.mode = 'shadow';
+        btnAI?.classList.remove('active');
+        btnShadow?.classList.add('active');
+        updateSpeakingCompatBanner();
+        return;
+      }
+    } else {
+      if (caps.hasMediaRecorder && caps.isSecure) {
+        banner.className = 'speak-compat-banner status-shadow';
+        text.innerHTML = caps.hasSpeechRec
+          ? '🎙️ <strong>Chế độ Ghi âm đối chiếu (Shadowing):</strong> Ghi âm giọng bạn rồi phát nối tiếp <em>Giọng mẫu ➔ Giọng bạn</em> để tự so sánh.'
+          : '🎙️ <strong>Tự động chuyển sang Ghi âm đối chiếu (Shadowing):</strong> Trình duyệt hiện tại không mở API nhận diện fr-FR — bạn vẫn ghi âm và so sánh Giọng mẫu ➔ Giọng bạn mượt mà!';
+      } else {
+        banner.className = 'speak-compat-banner status-warn';
+        text.innerHTML = '🔒 <strong>Cần HTTPS để bật Micro trên iPhone/trình duyệt:</strong> Hãy mở app qua <strong>GitHub Pages (HTTPS)</strong> hoặc chạy <code>python mo_tren_iphone.py --https</code>. Hiện bạn vẫn có thể nghe mẫu & tự luyện đọc!';
+      }
+    }
+    if (dot) dot.setAttribute('aria-hidden', 'true');
+  }
+
+  function clearRecordedAudio() {
+    const sp = state.speaking;
+    if (sp.recordedAudioUrl) {
+      try { URL.revokeObjectURL(sp.recordedAudioUrl); } catch (e) {}
+      sp.recordedAudioUrl = null;
+    }
+  }
+
+  function stopComparisonPlayback() {
+    const sp = state.speaking;
+    sp.compareSessionId++;
+    sp.isPlayingCompare = false;
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (sp.activeAudioEl) {
+      try {
+        sp.activeAudioEl.pause();
+        sp.activeAudioEl.currentTime = 0;
+      } catch (e) {}
+      sp.activeAudioEl = null;
+    }
+    const btn = document.getElementById('speakCompareBtn');
+    const phase = document.getElementById('speakComparePhase');
+    btn?.classList.remove('is-playing');
+    if (phase && !phase.classList.contains('hidden')) {
+      phase.classList.remove('phase-active');
+    }
+  }
+
+  function stopMediaStreamTracks() {
+    const sp = state.speaking;
+    if (sp.mediaStream) {
+      sp.mediaStream.getTracks().forEach(track => {
+        try { track.stop(); } catch (e) {}
+      });
+      sp.mediaStream = null;
+    }
+  }
+
+  function stopRecorderAndGetUrl() {
+    const sp = state.speaking;
+    return new Promise((resolve) => {
+      if (!sp.mediaRecorder || sp.mediaRecorder.state === 'inactive') {
+        sp.isRecording = false;
+        stopMediaStreamTracks();
+        resolve(sp.recordedAudioUrl);
+        return;
+      }
+      const recorder = sp.mediaRecorder;
+      let done = false;
+      const finish = (url) => {
+        if (done) return;
+        done = true;
+        sp.isRecording = false;
+        sp.mediaRecorder = null;
+        stopMediaStreamTracks();
+        resolve(url);
+      };
+
+      const safetyTimer = setTimeout(() => finish(sp.recordedAudioUrl), 1200);
+      recorder.onstop = () => {
+        clearTimeout(safetyTimer);
+        try {
+          if (sp.audioChunks.length > 0) {
+            clearRecordedAudio();
+            const mimeType = recorder.mimeType || 'audio/webm';
+            const blob = new Blob(sp.audioChunks, { type: mimeType });
+            sp.audioChunks = [];
+            if (blob.size > 0) {
+              sp.recordedAudioUrl = URL.createObjectURL(blob);
+            }
+          }
+        } catch (e) {}
+        finish(sp.recordedAudioUrl);
+      };
+
+      try {
+        recorder.stop();
+      } catch (e) {
+        clearTimeout(safetyTimer);
+        finish(sp.recordedAudioUrl);
+      }
+    });
+  }
+
+  function stopSpeakingActivity() {
+    const sp = state.speaking;
+    clearTimeout(sp.autoNextTimer);
+    sp.autoNextTimer = null;
+    stopComparisonPlayback();
+
+    if (sp.recognition) {
+      try { sp.recognition.abort(); } catch (e) {}
+      sp.recognition = null;
+    }
+    sp.isListening = false;
+    sp.isQuickRecordMode = false;
+
+    if (sp.mediaRecorder && sp.mediaRecorder.state !== 'inactive') {
+      try { sp.mediaRecorder.stop(); } catch (e) {}
+    }
+    sp.mediaRecorder = null;
+    sp.isRecording = false;
+    stopMediaStreamTracks();
+    setMicVisualState(false);
+  }
+
+  function setMicVisualState(active, statusMsg = null) {
+    const btn = document.getElementById('speakMicBtn');
+    const icon = document.getElementById('speakMicIcon');
+    const waves = document.getElementById('speakWaveBars');
+    const status = document.getElementById('speakLiveStatus');
+
+    btn?.classList.toggle('is-listening', active);
+    waves?.classList.toggle('is-active', active);
+    if (icon) icon.textContent = active ? '⏹️' : '🎤';
+    if (status && statusMsg !== null) {
+      status.textContent = statusMsg;
+    }
+  }
+
+  async function startAudioRecorderSafe() {
+    const sp = state.speaking;
+    const caps = detectSpeakingCapabilities();
+    if (!caps.hasMediaRecorder || !caps.isSecure) return false;
+
+    try {
+      stopMediaStreamTracks();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+      sp.mediaStream = stream;
+      sp.audioChunks = [];
+
+      const candidateTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+      let chosenType = '';
+      if (typeof MediaRecorder.isTypeSupported === 'function') {
+        chosenType = candidateTypes.find(t => MediaRecorder.isTypeSupported(t)) || '';
+      }
+
+      const recorder = chosenType
+        ? new MediaRecorder(stream, { mimeType: chosenType })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          sp.audioChunks.push(ev.data);
+        }
+      };
+
+      sp.mediaRecorder = recorder;
+      sp.isRecording = true;
+      recorder.start();
+      return true;
+    } catch (err) {
+      sp.isRecording = false;
+      stopMediaStreamTracks();
+      return false;
+    }
+  }
+
+  function playComparisonSequence() {
+    const sp = state.speaking;
+    const current = sp.items[sp.currentIndex];
+    if (!current) return;
+
+    stopComparisonPlayback();
+    const sessionId = sp.compareSessionId;
+    const targetPhrase = getSpeakDisplayPhrase(current);
+    const btn = document.getElementById('speakCompareBtn');
+    const phase = document.getElementById('speakComparePhase');
+
+    sp.isPlayingCompare = true;
+    btn?.classList.add('is-playing');
+    if (phase) {
+      phase.classList.remove('hidden');
+      phase.classList.add('phase-active');
+      phase.innerHTML = '🔊 <strong>Bước 1/2:</strong> Đang phát giọng bản xứ mẫu...';
+    }
+
+    speakFrenchWithCallback(targetPhrase, 0.95, () => {
+      if (sp.compareSessionId !== sessionId) return;
+
+      if (!sp.recordedAudioUrl) {
+        sp.isPlayingCompare = false;
+        btn?.classList.remove('is-playing');
+        if (phase) {
+          phase.classList.remove('phase-active');
+          phase.innerHTML = '💡 Chưa có đoạn ghi âm giọng bạn — hãy bấm <strong>🎙️ Ghi giọng mình đối chiếu</strong> để nghe nối tiếp Giọng mẫu ➔ Giọng bạn!';
+        }
+        return;
+      }
+
+      setTimeout(() => {
+        if (sp.compareSessionId !== sessionId) return;
+        if (phase) {
+          phase.innerHTML = '🎤 <strong>Bước 2/2:</strong> Đang phát đoạn ghi âm giọng của bạn...';
+        }
+        const audio = new Audio(sp.recordedAudioUrl);
+        sp.activeAudioEl = audio;
+        const doneUserAudio = () => {
+          if (sp.compareSessionId !== sessionId) return;
+          sp.isPlayingCompare = false;
+          sp.activeAudioEl = null;
+          btn?.classList.remove('is-playing');
+          if (phase) {
+            phase.classList.remove('phase-active');
+            phase.innerHTML = '✅ Đã phát xong đối chiếu (<strong>Giọng mẫu ➔ Giọng bạn</strong>). Bấm lại để nghe kỹ sự khác biệt!';
+          }
+        };
+        audio.onended = doneUserAudio;
+        audio.onerror = () => {
+          if (sp.compareSessionId !== sessionId) return;
+          doneUserAudio();
+          showToast('Không thể phát lại đoạn ghi âm trên trình duyệt này.', '⚠️');
+        };
+        audio.play().catch(() => {
+          if (sp.compareSessionId !== sessionId) return;
+          sp.isPlayingCompare = false;
+          btn?.classList.remove('is-playing');
+          if (phase) {
+            phase.classList.remove('phase-active');
+            phase.innerHTML = '▶️ Bấm nút <strong>Nghe lại đối chiếu</strong> để phát giọng bạn (trình duyệt cần thao tác chạm trực tiếp).';
+          }
+        });
+      }, 450);
+    });
+  }
+
+  function playUserRecordingOnly() {
+    const sp = state.speaking;
+    if (!sp.recordedAudioUrl) {
+      showToast('Chưa có bản ghi âm giọng của bạn cho từ này.', '🎙️');
+      return;
+    }
+    stopComparisonPlayback();
+    const audio = new Audio(sp.recordedAudioUrl);
+    sp.activeAudioEl = audio;
+    const phase = document.getElementById('speakComparePhase');
+    if (phase) {
+      phase.classList.remove('hidden');
+      phase.classList.add('phase-active');
+      phase.innerHTML = '▶️ Đang phát lại đoạn ghi âm giọng của bạn...';
+    }
+    audio.onended = () => {
+      sp.activeAudioEl = null;
+      if (phase) {
+        phase.classList.remove('phase-active');
+        phase.innerHTML = '✅ Đã phát xong giọng của bạn.';
+      }
+    };
+    audio.play().catch(() => showToast('Không thể phát đoạn ghi âm.', '⚠️'));
+  }
+
+  function updateCompareDeckVisibility() {
+    const sp = state.speaking;
+    const caps = detectSpeakingCapabilities();
+    const compareDeck = document.getElementById('speakCompareDeck');
+    const compareBtn = document.getElementById('speakCompareBtn');
+    const playUserBtn = document.getElementById('speakPlayUserBtn');
+    const recordCompareBtn = document.getElementById('speakRecordCompareBtn');
+
+    if (!compareDeck) return;
+    compareDeck.classList.remove('hidden');
+
+    if (sp.recordedAudioUrl) {
+      compareBtn?.classList.remove('hidden');
+      playUserBtn?.classList.remove('hidden');
+      recordCompareBtn?.classList.add('hidden');
+    } else {
+      compareBtn?.classList.add('hidden');
+      playUserBtn?.classList.add('hidden');
+      if (caps.hasMediaRecorder && caps.isSecure) {
+        recordCompareBtn?.classList.remove('hidden');
+      } else {
+        recordCompareBtn?.classList.add('hidden');
+      }
+    }
+  }
+
+  function updateSpeakingCounters() {
+    const sp = state.speaking;
+    const cEl = document.getElementById('speakCorrectCount');
+    const rEl = document.getElementById('speakRetryCount');
+    const qBadge = document.getElementById('speakQueueBadge');
+    const qCount = document.getElementById('speakQueueCount');
+    if (cEl) cEl.textContent = sp.correctCount;
+    if (rEl) rEl.textContent = sp.retryCount;
+    if (qBadge && qCount) {
+      if (sp.mistakeQueue.length > 0) {
+        qBadge.classList.remove('hidden');
+        qCount.textContent = sp.mistakeQueue.length;
+      } else {
+        qBadge.classList.add('hidden');
+      }
+    }
+  }
+
+  function renderSpeakingCard() {
+    const sp = state.speaking;
+    stopSpeakingActivity();
+    clearRecordedAudio();
+
+    if (!sp.items || sp.items.length === 0) return;
+    const current = sp.items[sp.currentIndex];
+    const displayPhrase = getSpeakDisplayPhrase(current);
+
+    document.getElementById('speakCategory').textContent = current.category_id
+      ? `${current.category_id}. ${current.subcategory || 'Từ vựng'}`
+      : `🎯 ${current.subcategory || 'Luyện phát âm'}`;
+    document.getElementById('speakPos').textContent = current.pos_label || 'Phát âm';
+    document.getElementById('speakCounter').textContent = `${sp.currentIndex + 1} / ${sp.items.length}`;
+
+    document.getElementById('speakTargetWord').textContent = displayPhrase;
+    document.getElementById('speakMeaning').textContent = current.vietnamese;
+
+    const hintEl = document.getElementById('speakContrastHint');
+    if (hintEl) {
+      if (current.contrast_hint) {
+        hintEl.textContent = `💡 ${current.contrast_hint}`;
+        hintEl.classList.remove('hidden');
+      } else {
+        hintEl.classList.add('hidden');
+      }
+    }
+
+    const srcBtn = document.getElementById('speakSourceToggleBtn');
+    if (srcBtn) {
+      srcBtn.textContent = sp.sourceMode === 'confusable' ? '📚 Về từ vựng' : '🎯 Cặp dễ nhầm';
+      srcBtn.classList.toggle('is-active-pill', sp.sourceMode === 'confusable');
+    }
+
+    // Reset live & result UI
+    const interimEl = document.getElementById('speakInterimText');
+    if (interimEl) {
+      interimEl.textContent = '';
+      interimEl.classList.add('hidden');
+    }
+    const resultCard = document.getElementById('speakResultCard');
+    if (resultCard) resultCard.className = 'speak-result-card hidden';
+
+    const shadowActions = document.getElementById('speakShadowActions');
+    shadowActions?.classList.add('hidden');
+    const phase = document.getElementById('speakComparePhase');
+    phase?.classList.add('hidden');
+
+    setMicVisualState(
+      false,
+      sp.mode === 'ai'
+        ? 'Bấm Micro và đọc to từ tiếng Pháp ở trên'
+        : 'Bấm Micro để ghi âm giọng đọc của bạn (bấm lần nữa để dừng)'
+    );
+
+    updateSpeakingCompatBanner();
+    updateSpeakingCounters();
+  }
+
+  function initSpeaking(customWord = null) {
+    const sp = state.speaking;
+    const caps = detectSpeakingCapabilities();
+
+    // Auto-select compatible mode so app never breaks
+    if (!caps.hasSpeechRec || !caps.isSecure) {
+      sp.mode = 'shadow';
+    } else if (!sp.mode) {
+      sp.mode = 'ai';
+    }
+
+    if (customWord) {
+      sp.sourceMode = 'topic';
+      const list = getFilteredVocab();
+      sp.items = list.length > 0 ? [...list] : [...allVocab];
+      const idx = sp.items.findIndex(w => w.id === customWord.id);
+      if (idx >= 0) {
+        sp.currentIndex = idx;
+      } else {
+        sp.items.unshift(customWord);
+        sp.currentIndex = 0;
+      }
+    } else if (sp.sourceMode === 'confusable') {
+      sp.items = [...CONFUSABLE_PRONUNCIATION_PAIRS];
+      sp.currentIndex = 0;
+    } else {
+      const list = getFilteredVocab();
+      sp.items = list.length > 0 ? [...list] : [...allVocab];
+      sp.currentIndex = 0;
+    }
+
+    sp.mistakeQueue = [];
+    renderSpeakingCard();
+  }
+
+  function openWordInSpeaking(word) {
+    state.currentTab = 'speaking';
+    document.querySelectorAll('.nav-tab').forEach(tab => {
+      tab.classList.toggle('active', tab.dataset.tab === 'speaking');
+    });
+    document.querySelectorAll('.tab-content').forEach(view => {
+      view.classList.remove('active');
+    });
+    document.getElementById('viewSpeaking')?.classList.add('active');
+    initSpeaking(word);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function nextSpeakingWord() {
+    const sp = state.speaking;
+    clearTimeout(sp.autoNextTimer);
+    if (sp.currentIndex + 1 < sp.items.length) {
+      sp.currentIndex++;
+    } else if (sp.mistakeQueue.length > 0) {
+      showToast(`Ôn lại ${sp.mistakeQueue.length} từ cần sửa phát âm!`, '🔁');
+      sp.items = [...sp.mistakeQueue];
+      sp.mistakeQueue = [];
+      sp.currentIndex = 0;
+    } else {
+      showToast('Tuyệt vời! Bạn đã luyện hết danh sách phát âm này!', '🎉');
+      sp.currentIndex = 0;
+    }
+    renderSpeakingCard();
+  }
+
+  function prevSpeakingWord() {
+    const sp = state.speaking;
+    clearTimeout(sp.autoNextTimer);
+    sp.currentIndex = (sp.currentIndex - 1 + sp.items.length) % sp.items.length;
+    renderSpeakingCard();
+  }
+
+  async function showSpeakingAIResult(alternatives) {
+    const sp = state.speaking;
+    const current = sp.items[sp.currentIndex];
+    if (!current) return;
+
+    // Wait briefly for MediaRecorder blob to finalize (on desktop/Android parallel capture)
+    await stopRecorderAndGetUrl();
+
+    const targetDisplay = getSpeakDisplayPhrase(current);
+    const evalRes = evaluatePronunciation(current, alternatives);
+    sp.lastTranscript = evalRes.bestHeard;
+    sp.lastAlternatives = alternatives;
+
+    const resultCard = document.getElementById('speakResultCard');
+    const resultHeader = document.getElementById('speakResultHeader');
+    const heardBox = document.getElementById('speakHeardBox');
+    const diffGrid = document.getElementById('speakDiffGrid');
+    const tipBox = document.getElementById('speakPhoneticTip');
+    const shadowActions = document.getElementById('speakShadowActions');
+    const phase = document.getElementById('speakComparePhase');
+
+    shadowActions?.classList.add('hidden');
+    phase?.classList.add('hidden');
+    resultCard.classList.remove('hidden');
+
+    if (evalRes.matched) {
+      resultCard.className = 'speak-result-card is-correct';
+      resultHeader.innerHTML = evalRes.exactArticle
+        ? `✅ <strong>Phát âm chuẩn xác!</strong> (+15 XP)`
+        : `✅ <strong>Đọc chuẩn từ gốc!</strong> <span class="speak-sub-note">(Thử đọc kèm mạo từ nữa nhé • +12 XP)</span>`;
+
+      heardBox.className = 'speak-heard-box is-correct';
+      heardBox.innerHTML = `Máy nghe rõ: <strong>"${escapeHtml(evalRes.heard)}"</strong>`;
+      heardBox.classList.remove('hidden');
+
+      diffGrid.classList.add('hidden');
+      tipBox.classList.add('hidden');
+
+      sp.correctCount++;
+      sp.mistakeQueue = sp.mistakeQueue.filter(w => w.id !== current.id);
+      if (current.id && !current.id.startsWith('pron_')) {
+        updateLeitner(current.id, true);
+      }
+      addXp(evalRes.exactArticle ? 15 : 12);
+      playSuccessSound();
+      updateSpeakingCounters();
+      updateCompareDeckVisibility();
+
+      setMicVisualState(false, '🎉 Đọc chuẩn! Bấm "Từ tiếp" hoặc Micro để luyện tiếp');
+
+      if (sp.autoNextOnCorrect) {
+        clearTimeout(sp.autoNextTimer);
+        sp.autoNextTimer = setTimeout(() => {
+          if (state.currentTab === 'speaking' && !sp.isPlayingCompare && !sp.isListening) {
+            nextSpeakingWord();
+          }
+        }, 1700);
+      }
+    } else {
+      resultCard.className = 'speak-result-card is-wrong';
+      resultHeader.innerHTML = `❌ <strong>Phát âm chưa khớp — Hãy chỉnh khẩu hình và đọc lại!</strong>`;
+
+      heardBox.className = 'speak-heard-box is-wrong';
+      heardBox.innerHTML = `Máy nghe thành: <strong>"${escapeHtml(evalRes.bestHeard || 'không nhận diện được')}"</strong>`;
+      heardBox.classList.remove('hidden');
+
+      diffGrid.innerHTML = buildPronunciationDiffHtml(targetDisplay, evalRes.bestHeard);
+      diffGrid.classList.remove('hidden');
+
+      tipBox.textContent = analyzeFrenchPhoneticError(targetDisplay, evalRes.bestHeard);
+      tipBox.classList.remove('hidden');
+
+      sp.retryCount++;
+      if (!sp.mistakeQueue.some(w => w.id === current.id)) {
+        sp.mistakeQueue.push(current);
+      }
+      if (current.id && !current.id.startsWith('pron_')) {
+        updateLeitner(current.id, false);
+      }
+      playWrongSound();
+      updateSpeakingCounters();
+      updateCompareDeckVisibility();
+
+      setMicVisualState(false, '🔴 Máy phát hiện lỗi phát âm — Nghe đối chiếu hoặc bấm Micro đọc lại');
+
+      // Auto-play comparison sequence (Giọng mẫu -> Giọng bạn) if enabled and recorded audio exists
+      if (sp.autoCompareOnWrong && sp.recordedAudioUrl) {
+        setTimeout(() => {
+          if (state.currentTab === 'speaking' && !sp.isListening) {
+            playComparisonSequence();
+          }
+        }, 380);
+      }
+    }
+  }
+
+  async function showShadowingResult() {
+    const sp = state.speaking;
+    await stopRecorderAndGetUrl();
+
+    const resultCard = document.getElementById('speakResultCard');
+    const resultHeader = document.getElementById('speakResultHeader');
+    const heardBox = document.getElementById('speakHeardBox');
+    const diffGrid = document.getElementById('speakDiffGrid');
+    const tipBox = document.getElementById('speakPhoneticTip');
+    const shadowActions = document.getElementById('speakShadowActions');
+
+    if (!sp.isQuickRecordMode) {
+      resultCard.className = 'speak-result-card is-shadow';
+      resultHeader.innerHTML = `🎙️ <strong>Đã lưu bản ghi âm của bạn!</strong> Nghe đối chiếu <em>Giọng mẫu ➔ Giọng bạn</em> rồi tự chấm:`;
+      heardBox.classList.add('hidden');
+      diffGrid.classList.add('hidden');
+      tipBox.classList.add('hidden');
+      shadowActions?.classList.remove('hidden');
+    }
+
+    sp.isQuickRecordMode = false;
+    updateCompareDeckVisibility();
+    setMicVisualState(false, 'Bấm Micro để ghi âm lại hoặc nghe đối chiếu bên dưới');
+
+    if (sp.recordedAudioUrl) {
+      playComparisonSequence();
+    }
+  }
+
+  async function startSpeakingAIRecognition() {
+    const sp = state.speaking;
+    const SpeechRecCtor = getSpeechRecognitionCtor();
+    const caps = detectSpeakingCapabilities();
+
+    if (!SpeechRecCtor || !caps.isSecure) {
+      sp.mode = 'shadow';
+      updateSpeakingCompatBanner();
+      showToast('Chuyển tự động sang chế độ Ghi âm đối chiếu (Shadowing).', '🎙️');
+      startSpeakingShadowRecording(false);
+      return;
+    }
+
+    stopComparisonPlayback();
+    clearTimeout(sp.autoNextTimer);
+    clearRecordedAudio();
+
+    // On Desktop / Android, record user's voice in parallel for instant "Giọng mẫu -> Giọng bạn" replay!
+    // On iOS Safari, avoid parallel getUserMedia + webkitSpeechRecognition audio-session conflict.
+    let recordingParallel = false;
+    if (!caps.ios && caps.hasMediaRecorder) {
+      recordingParallel = await startAudioRecorderSafe();
+    }
+
+    const recognition = new SpeechRecCtor();
+    recognition.lang = 'fr-FR';
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 5;
+    recognition.continuous = false;
+
+    sp.recognition = recognition;
+    sp.isListening = true;
+
+    const interimEl = document.getElementById('speakInterimText');
+    if (interimEl) {
+      interimEl.textContent = '';
+      interimEl.classList.add('hidden');
+    }
+
+    setMicVisualState(
+      true,
+      recordingParallel
+        ? '🔴 Đang nghe (fr-FR) & ghi âm đối chiếu... Hãy đọc to!'
+        : '🔴 Đang nghe tiếng Pháp (fr-FR)... Hãy đọc to!'
+    );
+
+    let gotResult = false;
+    let finalAlternatives = [];
+    let lastInterimText = '';
+
+    recognition.onresult = (event) => {
+      const result = event.results[event.results.length - 1];
+      if (!result) return;
+
+      const topText = result[0]?.transcript || '';
+      lastInterimText = topText;
+      if (interimEl && topText) {
+        interimEl.textContent = `“${topText}”`;
+        interimEl.classList.remove('hidden');
+      }
+
+      if (result.isFinal) {
+        gotResult = true;
+        finalAlternatives = [];
+        for (let i = 0; i < result.length; i++) {
+          if (result[i]?.transcript) finalAlternatives.push(result[i].transcript);
+        }
+      }
+    };
+
+    recognition.onerror = async (event) => {
+      sp.isListening = false;
+      sp.recognition = null;
+      await stopRecorderAndGetUrl();
+      setMicVisualState(false);
+
+      const err = event.error;
+      if (err === 'no-speech') {
+        setMicVisualState(false, '🔇 Không nghe thấy giọng nói — Bấm Micro và đọc gần hơn nhé!');
+        showToast('Không nghe thấy giọng nói, hãy thử lại.', '🎤');
+      } else if (err === 'aborted') {
+        // Stopped manually by user
+      } else if (err === 'not-allowed' || err === 'service-not-allowed' || err === 'audio-capture') {
+        sp.mode = 'shadow';
+        updateSpeakingCompatBanner();
+        setMicVisualState(false, '⚠️ Trình duyệt chặn nhận diện AI — Đã chuyển sang chế độ Ghi âm đối chiếu.');
+        showToast('Chuyển sang chế độ Ghi âm đối chiếu (Shadowing) để tránh lỗi.', '🎙️');
+      } else if (err === 'network') {
+        sp.mode = 'shadow';
+        updateSpeakingCompatBanner();
+        setMicVisualState(false, '🌐 Bộ nhận diện cần mạng — Đã chuyển sang chế độ Ghi âm đối chiếu offline!');
+        showToast('Không kết nối được máy chủ nhận diện — Đã bật chế độ Shadowing offline!', '🎙️');
+      } else {
+        setMicVisualState(false, '⚠️ Không nhận diện được, bấm Micro thử lại hoặc chuyển sang chế độ Đối chiếu.');
+      }
+    };
+
+    recognition.onend = async () => {
+      const wasListening = sp.isListening;
+      sp.isListening = false;
+      sp.recognition = null;
+
+      if (gotResult && finalAlternatives.length > 0) {
+        await showSpeakingAIResult(finalAlternatives);
+      } else if (lastInterimText) {
+        await showSpeakingAIResult([lastInterimText]);
+      } else {
+        await stopRecorderAndGetUrl();
+        if (wasListening) {
+          setMicVisualState(false, 'Bấm Micro và đọc to từ tiếng Pháp ở trên');
+        }
+      }
+    };
+
+    try {
+      recognition.start();
+    } catch (e) {
+      sp.isListening = false;
+      sp.recognition = null;
+      await stopRecorderAndGetUrl();
+      sp.mode = 'shadow';
+      updateSpeakingCompatBanner();
+      setMicVisualState(false, 'Đã chuyển sang chế độ Ghi âm đối chiếu (Shadowing).');
+    }
+  }
+
+  async function startSpeakingShadowRecording(isQuickCompare = false) {
+    const sp = state.speaking;
+    const caps = detectSpeakingCapabilities();
+
+    if (!caps.hasMediaRecorder || !caps.isSecure) {
+      showToast('Cần mở qua HTTPS (GitHub Pages hoặc mo_tren_iphone.py --https) để ghi âm Micro.', '🔒');
+      const current = sp.items[sp.currentIndex];
+      if (current) speakFrench(getSpeakDisplayPhrase(current));
+      return;
+    }
+
+    stopComparisonPlayback();
+    clearTimeout(sp.autoNextTimer);
+    sp.isQuickRecordMode = isQuickCompare;
+
+    const started = await startAudioRecorderSafe();
+    if (!started) {
+      sp.isQuickRecordMode = false;
+      showToast('Không thể mở Micro. Hãy kiểm tra quyền Micro trong trình duyệt.', '⚠️');
+      return;
+    }
+
+    setMicVisualState(true, '🔴 Đang ghi âm giọng bạn... Đọc xong bấm nút ⏹️ để nghe đối chiếu!');
+  }
+
+  async function toggleSpeakingMic() {
+    const sp = state.speaking;
+
+    // If currently listening or recording -> stop cleanly and process result
+    if (sp.isListening && sp.recognition) {
+      try { sp.recognition.stop(); } catch (e) { stopSpeakingActivity(); }
+      return;
+    }
+
+    if (sp.isRecording && sp.mediaRecorder && sp.mediaRecorder.state !== 'inactive') {
+      await showShadowingResult();
+      return;
+    }
+
+    if (sp.mode === 'ai') {
+      await startSpeakingAIRecognition();
+    } else {
+      await startSpeakingShadowRecording(false);
+    }
+  }
+
+  function initSpeakingEvents() {
+    document.getElementById('speakMicBtn')?.addEventListener('click', toggleSpeakingMic);
+
+    document.getElementById('btnSpeakModeAI')?.addEventListener('click', () => {
+      const caps = detectSpeakingCapabilities();
+      if (!caps.hasSpeechRec || !caps.isSecure) {
+        showToast('Trình duyệt hiện tại chưa hỗ trợ SpeechRecognition fr-FR (hoặc chưa chạy HTTPS). Đang dùng Ghi âm đối chiếu.', '🎙️');
+        return;
+      }
+      stopSpeakingActivity();
+      state.speaking.mode = 'ai';
+      updateSpeakingCompatBanner();
+      setMicVisualState(false, 'Bấm Micro và đọc to từ tiếng Pháp ở trên');
+      showToast('Đã bật chế độ AI Bắt lỗi phát âm (fr-FR)!', '🎯');
+    });
+
+    document.getElementById('btnSpeakModeShadow')?.addEventListener('click', () => {
+      stopSpeakingActivity();
+      state.speaking.mode = 'shadow';
+      updateSpeakingCompatBanner();
+      setMicVisualState(false, 'Bấm Micro để ghi âm giọng đọc của bạn (bấm lần nữa để dừng)');
+      showToast('Đã chuyển sang chế độ Ghi âm đối chiếu (Shadowing)!', '🎙️');
+    });
+
+    document.getElementById('speakSourceToggleBtn')?.addEventListener('click', () => {
+      state.speaking.sourceMode = state.speaking.sourceMode === 'confusable' ? 'topic' : 'confusable';
+      initSpeaking();
+      showToast(
+        state.speaking.sourceMode === 'confusable'
+          ? 'Đã bật bộ 18 cặp âm dễ nhầm (tu/tout, ils sont/ils ont...)'
+          : 'Đã chuyển về bộ từ vựng theo chủ đề!',
+        '🎯'
+      );
+    });
+
+    document.getElementById('speakShuffleBtn')?.addEventListener('click', () => {
+      state.speaking.items.sort(() => Math.random() - 0.5);
+      state.speaking.currentIndex = 0;
+      renderSpeakingCard();
+      showToast(`Đã xáo trộn ${state.speaking.items.length} từ luyện phát âm!`, '🔀');
+    });
+
+    document.getElementById('speakModelBtn')?.addEventListener('click', () => {
+      const current = state.speaking.items[state.speaking.currentIndex];
+      if (current) speakFrench(getSpeakDisplayPhrase(current), 1.0);
+    });
+
+    document.getElementById('speakModelSlowBtn')?.addEventListener('click', () => {
+      const current = state.speaking.items[state.speaking.currentIndex];
+      if (current) speakFrench(getSpeakDisplayPhrase(current), 0.6);
+    });
+
+    document.getElementById('speakCompareBtn')?.addEventListener('click', () => {
+      clearTimeout(state.speaking.autoNextTimer);
+      playComparisonSequence();
+    });
+
+    document.getElementById('speakPlayModelAgainBtn')?.addEventListener('click', () => {
+      clearTimeout(state.speaking.autoNextTimer);
+      stopComparisonPlayback();
+      const current = state.speaking.items[state.speaking.currentIndex];
+      if (current) speakFrench(getSpeakDisplayPhrase(current), 0.95);
+    });
+
+    document.getElementById('speakPlayUserBtn')?.addEventListener('click', () => {
+      clearTimeout(state.speaking.autoNextTimer);
+      playUserRecordingOnly();
+    });
+
+    document.getElementById('speakRecordCompareBtn')?.addEventListener('click', async () => {
+      if (state.speaking.isRecording) {
+        await showShadowingResult();
+      } else {
+        await startSpeakingShadowRecording(true);
+      }
+    });
+
+    document.getElementById('speakShadowPassBtn')?.addEventListener('click', () => {
+      const sp = state.speaking;
+      const current = sp.items[sp.currentIndex];
+      sp.correctCount++;
+      if (current && current.id && !current.id.startsWith('pron_')) {
+        updateLeitner(current.id, true);
+      }
+      addXp(10);
+      playSuccessSound();
+      nextSpeakingWord();
+    });
+
+    document.getElementById('speakShadowRetryBtn')?.addEventListener('click', () => {
+      const sp = state.speaking;
+      const current = sp.items[sp.currentIndex];
+      sp.retryCount++;
+      if (current && !sp.mistakeQueue.some(w => w.id === current.id)) {
+        sp.mistakeQueue.push(current);
+      }
+      updateSpeakingCounters();
+      startSpeakingShadowRecording(false);
+    });
+
+    document.getElementById('chkSpeakAutoCompare')?.addEventListener('change', (e) => {
+      state.speaking.autoCompareOnWrong = e.target.checked;
+    });
+
+    document.getElementById('chkSpeakAutoNext')?.addEventListener('change', (e) => {
+      state.speaking.autoNextOnCorrect = e.target.checked;
+    });
+
+    document.getElementById('speakNextBtn')?.addEventListener('click', nextSpeakingWord);
+    document.getElementById('speakPrevBtn')?.addEventListener('click', prevSpeakingWord);
+
+    // Desktop keyboard shortcuts when on Speaking tab
+    window.addEventListener('keydown', (e) => {
+      if (state.currentTab !== 'speaking') return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        toggleSpeakingMic();
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        playComparisonSequence();
+      } else if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        const current = state.speaking.items[state.speaking.currentIndex];
+        if (current) speakFrench(getSpeakDisplayPhrase(current), 1.0);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        nextSpeakingWord();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        prevSpeakingWord();
+      }
+    });
+  }
+
   // --- APP BOOTSTRAP ---
   function initApp() {
     loadProgress();
@@ -2718,6 +3869,7 @@
     initQuizEvents();
     initListeningEvents();
     initTypingEvents();
+    initSpeakingEvents();
     initSprintEvents();
     initScrambleEvents();
     initMatchingEvents();
